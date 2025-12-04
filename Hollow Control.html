@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Holographic Saturn Object</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #050505; 
+            font-family: 'Courier New', Courier, monospace;
+            background-image: 
+                radial-gradient(circle at 50% 50%, rgba(20, 20, 30, 0.5) 0%, #000000 100%);
+        }
+        canvas { display: block; }
+        #video-input { display: none; transform: scaleX(-1); }
+        
+        /* HUD Styling */
+        #ui-layer {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #e0cda8;
+            pointer-events: none;
+            z-index: 10;
+            text-shadow: 0 0 5px #e0cda8;
+        }
+        h1 { margin: 0; font-size: 1.8rem; text-transform: uppercase; letter-spacing: 4px; border-bottom: 1px solid #e0cda8; padding-bottom: 10px; display: inline-block; }
+        
+        .hud-panel {
+            margin-top: 15px;
+            background: rgba(10, 10, 10, 0.7);
+            border: 1px solid #e0cda8;
+            padding: 15px;
+            border-radius: 4px;
+            max-width: 280px;
+        }
+        
+        .hud-item {
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+        }
+
+        .gesture-active {
+            color: #fff;
+            font-weight: bold;
+            background: rgba(224, 205, 168, 0.2);
+            padding: 2px 5px;
+            border-radius: 3px;
+            box-shadow: 0 0 5px #e0cda8;
+        }
+
+        #current-mode {
+            font-size: 1.1rem;
+            color: #fff;
+            text-align: center;
+            padding: 10px;
+            border: 1px dashed #e0cda8;
+            margin-top: 10px;
+            background: rgba(224, 205, 168, 0.05);
+            font-weight: bold;
+            transition: color 0.3s;
+        }
+
+        #loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #e0cda8;
+            font-size: 1.2rem;
+            text-align: center;
+            transition: opacity 0.5s;
+            text-shadow: 0 0 10px #e0cda8;
+            z-index: 20;
+            background: rgba(0,0,0,0.8);
+            padding: 40px;
+            border-radius: 10px;
+            border: 1px solid #e0cda8;
+        }
+        .spinner {
+            width: 50px;
+            height: 50px;
+            border: 2px solid rgba(224, 205, 168, 0.1);
+            border-top-color: #e0cda8;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 15px auto;
+        }
+        @keyframes spin { 100% { transform: rotate(360deg); } }
+
+        /* AI Panel */
+        #ai-controls {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 300px;
+            background: rgba(10, 10, 10, 0.85);
+            border: 1px solid #e0cda8;
+            border-radius: 4px;
+            padding: 15px;
+            pointer-events: auto;
+            backdrop-filter: blur(5px);
+        }
+        
+        #ai-controls h3 {
+            margin: 0 0 15px 0;
+            font-size: 1rem;
+            color: #e0cda8;
+            border-bottom: 1px solid #333;
+            padding-bottom: 5px;
+        }
+
+        #prompt-input {
+            width: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            border: 1px solid #554433;
+            color: #e0cda8;
+            padding: 10px;
+            border-radius: 2px;
+            margin-bottom: 10px;
+            box-sizing: border-box;
+            font-family: 'Courier New', monospace;
+        }
+        
+        #prompt-input:focus {
+            outline: none;
+            border-color: #e0cda8;
+        }
+
+        #generate-btn {
+            width: 100%;
+            padding: 10px;
+            background: rgba(224, 205, 168, 0.1);
+            border: 1px solid #e0cda8;
+            color: #e0cda8;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-family: 'Courier New', monospace;
+        }
+
+        #generate-btn:hover {
+            background: #e0cda8;
+            color: #000;
+        }
+        
+        #generate-btn:disabled {
+            background: #222;
+            border-color: #444;
+            color: #666;
+            cursor: not-allowed;
+        }
+        
+        .ai-status {
+            font-size: 0.7rem;
+            color: #887766;
+            margin-top: 8px;
+            text-align: center;
+            min-height: 1.2em;
+        }
+
+    </style>
+    <!-- Import MediaPipe and Three.js via ES Modules -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <h1>JARVIS</h1>
+        <div class="hud-panel">
+            <div class="hud-item"><span>TRACKING:</span> <span style="color:#e0cda8">ACTIVE (2-HAND)</span></div>
+            <div class="hud-item"><span>PARTICLES:</span> <span>150,000</span></div>
+            <div id="current-mode">IDLE</div>
+            <div style="margin-top:10px; font-size: 0.7rem; color: #aaa;">
+                <div id="cmd-rotate">👌 PINCH: GRAB & ROTATE</div>
+                <div id="cmd-zoom">👐 2 HANDS: SPREAD TO ZOOM</div>
+                <div id="cmd-gravity">✊ FIST: GRAVITY WELL</div>
+                <div id="cmd-interact">☝️ POINT: SURFACE TOUCH</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="ai-controls">
+        <h3>✨ COSMIC ARCHITECT</h3>
+        <input type="text" id="prompt-input" placeholder="e.g. 'Ice Planet' or 'Molten Core'">
+        <button id="generate-btn" onclick="generateUniverse()">RECONFIGURE MATTER</button>
+        <div id="ai-status" class="ai-status">Ready</div>
+    </div>
+
+    <div id="loading">
+        <div class="spinner"></div>
+        <div>INITIALIZING HOLOGRAPHIC SENSORS...</div>
+        <div id="status" style="font-size:0.8rem; margin-top:10px; color:#aaa">Waiting for camera</div>
+    </div>
+
+    <!-- Hidden Video Element for MediaPipe -->
+    <video id="video-input" autoplay playsinline></video>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { FilesetResolver, HandLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/+esm';
+
+        // --- Configuration ---
+        const apiKey = ""; // System provides key
+        const PARTICLE_COUNT = 150000;
+        const CAM_FOV = 60; 
+        
+        // --- Dynamic Physics Config (Controlled by AI) ---
+        let config = {
+            color1: '#e0cda8', // Saturn Gold
+            color2: '#554433', // Dark Ring Band
+            attractForce: 0.8, 
+            friction: 0.95,    
+            turbulence: 0.005, 
+            returnSpeed: 0.02, 
+            particleSize: 0.3
+        };
+
+        // --- Helper: Smooth Value Class ---
+        class SmoothValue {
+            constructor(initial, damping = 0.1) {
+                this.value = initial;
+                this.target = initial;
+                this.damping = damping;
+            }
+            update() {
+                this.value += (this.target - this.value) * this.damping;
+                return this.value;
+            }
+            set(v) { this.target = v; }
+        }
+
+        // --- Global State ---
+        let scene, camera, renderer, particles, particleGeo, positions, originalPositions, velocities, colors;
+        let material, cursorMesh, cursorLight; 
+        let handLandmarker = undefined;
+        let video = document.getElementById("video-input");
+        let lastVideoTime = -1;
+        
+        // --- Interaction State ---
+        // Smoothed Interaction Vectors
+        let smoothHandPos = new THREE.Vector3();
+        let targetHandPos = new THREE.Vector3();
+        let smoothDragPos = new THREE.Vector3(); // New smoothed position for dragging logic
+        
+        // Logic Vars
+        let mode = 'IDLE'; 
+        let lockedMode = null; // Used to prevent jittery mode switching
+        let gestureHistory = []; 
+        const GESTURE_BUFFER_SIZE = 8; // Increased buffer for stability
+        
+        // Zoom State
+        let smoothZoom = new SmoothValue(60, 0.08); // Initial Z = 60
+        let baseZoomDist = 0;
+        let zoomStartZ = 60;
+
+        // Rotation State
+        let smoothRotX = new SmoothValue(0, 0.1);
+        let smoothRotY = new SmoothValue(0, 0.1);
+        let rotVelX = 0;
+        let rotVelY = 0;
+        let lastDragPos = new THREE.Vector3();
+        let isDragging = false;
+        
+        // Velocity Buffer for Momentum Throw
+        let rotVelocityBuffer = [];
+        const VELOCITY_BUFFER_SIZE = 10; // Smoother averaging for throw
+        
+        // Physics Interaction
+        let localInteractPos = new THREE.Vector3();
+        let isInteracting = false;
+        let interactionType = 'none';
+
+        // --- Initialization ---
+        async function init() {
+            initThreeJS();
+            
+            animate(); 
+            
+            try {
+                await initHandLandmarker();
+                startCamera();
+            } catch (err) {
+                console.error("AI Init failed:", err);
+                document.getElementById('status').innerText = "SENSORS OFFLINE. AUTO-PILOT ENGAGED.";
+                document.getElementById('loading').style.display = 'none';
+            }
+            
+            window.generateUniverse = generateUniverse;
+        }
+
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x050505, 0.001);
+
+            camera = new THREE.PerspectiveCamera(CAM_FOV, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = 60;
+            camera.position.y = 15;
+            camera.lookAt(0, 0, 0);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.body.appendChild(renderer.domElement);
+
+            // Cursor
+            const cursorGeo = new THREE.SphereGeometry(0.8, 16, 16);
+            const cursorMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+            cursorMesh = new THREE.Mesh(cursorGeo, cursorMat);
+            cursorMesh.visible = false;
+            scene.add(cursorMesh);
+            
+            cursorLight = new THREE.PointLight(0xffffff, 2, 20);
+            cursorMesh.add(cursorLight);
+
+            // Particles
+            particleGeo = new THREE.BufferGeometry();
+            positions = new Float32Array(PARTICLE_COUNT * 3);
+            originalPositions = new Float32Array(PARTICLE_COUNT * 3);
+            velocities = new Float32Array(PARTICLE_COUNT * 3);
+            colors = new Float32Array(PARTICLE_COUNT * 3);
+
+            const c1 = new THREE.Color(config.color1);
+            const c2 = new THREE.Color(config.color2);
+
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                let x, y, z;
+                let c = new THREE.Color();
+
+                if (Math.random() < 0.4) {
+                    // Planet Body
+                    const radius = 12 * Math.cbrt(Math.random());
+                    const theta = Math.random() * Math.PI * 2;
+                    const phi = Math.acos((Math.random() * 2) - 1);
+                    x = radius * Math.sin(phi) * Math.cos(theta);
+                    y = radius * Math.sin(phi) * Math.sin(theta);
+                    z = radius * Math.cos(phi);
+                    
+                    c.copy(c1);
+                    c.multiplyScalar(0.8 + Math.random() * 0.4); 
+                } else {
+                    // Rings
+                    const innerR = 16;
+                    const outerR = 38;
+                    const theta = Math.random() * Math.PI * 2;
+                    const r = Math.sqrt(Math.random() * (outerR*outerR - innerR*innerR) + innerR*innerR);
+                    x = r * Math.cos(theta);
+                    z = r * Math.sin(theta);
+                    y = (Math.random() - 0.5) * 0.5;
+                    
+                    c.copy(c2);
+                    if(r > 28 && r < 30) c.multiplyScalar(0.1); 
+                    else c.multiplyScalar(0.5 + Math.random() * 0.5);
+                }
+
+                const tilt = 27 * (Math.PI / 180);
+                const tx = x;
+                const ty = y * Math.cos(tilt) - z * Math.sin(tilt);
+                const tz = y * Math.sin(tilt) + z * Math.cos(tilt);
+
+                positions[i * 3] = tx;
+                positions[i * 3 + 1] = ty;
+                positions[i * 3 + 2] = tz;
+
+                originalPositions[i * 3] = tx;
+                originalPositions[i * 3 + 1] = ty;
+                originalPositions[i * 3 + 2] = tz;
+
+                colors[i * 3] = c.r;
+                colors[i * 3 + 1] = c.g;
+                colors[i * 3 + 2] = c.b;
+            }
+
+            particleGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            particleGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            const sprite = getSprite();
+
+            material = new THREE.PointsMaterial({
+                size: config.particleSize,
+                map: sprite,
+                vertexColors: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.9
+            });
+
+            particles = new THREE.Points(particleGeo, material);
+            scene.add(particles);
+
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        // --- Gemini AI ---
+        async function generateUniverse() {
+            const prompt = document.getElementById('prompt-input').value;
+            const btn = document.getElementById('generate-btn');
+            const status = document.getElementById('ai-status');
+
+            if (!prompt) return;
+
+            btn.disabled = true;
+            btn.innerText = "CALCULATING...";
+            status.innerText = "Reconfiguring Matter...";
+
+            const systemInstruction = `
+            You are a sci-fi matter synthesizer.
+            Output JSON configuration for the 3D particle system.
+            JSON Schema:
+            {
+                "color1": "hex string",
+                "color2": "hex string",
+                "attractForce": float (0.1 to 2.0),
+                "friction": float (0.90 to 0.99),
+                "turbulence": float (0.001 to 0.05),
+                "returnSpeed": float (0.001 to 0.05),
+                "particleSize": float (0.1 to 1.5)
+            }
+            `;
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: prompt }] }],
+                        systemInstruction: { parts: [{ text: systemInstruction }] },
+                        generationConfig: { responseMimeType: "application/json" }
+                    })
+                });
+
+                const data = await response.json();
+                const newConfig = JSON.parse(data.candidates[0].content.parts[0].text);
+                applyConfig(newConfig);
+                status.innerText = "Matter Reconfigured.";
+            } catch (error) {
+                console.error(error);
+                status.innerText = "Synthesis Failed.";
+            } finally {
+                btn.disabled = false;
+                btn.innerText = "RECONFIGURE MATTER";
+            }
+        }
+
+        function applyConfig(newConfig) {
+            config = { ...config, ...newConfig };
+            material.size = config.particleSize;
+
+            const c1 = new THREE.Color(config.color1);
+            const c2 = new THREE.Color(config.color2);
+            
+            const colAttr = particleGeo.attributes.color;
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                 const alpha = (i / PARTICLE_COUNT);
+                 const c = new THREE.Color().lerpColors(c1, c2, alpha);
+                 colAttr.setXYZ(i, c.r, c.g, c.b);
+            }
+            colAttr.needsUpdate = true;
+        }
+
+        function getSprite() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 32;
+            canvas.height = 32;
+            const context = canvas.getContext('2d');
+            const gradient = context.createRadialGradient(16, 16, 0, 16, 16, 16);
+            gradient.addColorStop(0, 'rgba(255,255,255,1)');
+            gradient.addColorStop(0.2, 'rgba(255,255,255,0.8)');
+            gradient.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+            gradient.addColorStop(1, 'rgba(0,0,0,0)');
+            context.fillStyle = gradient;
+            context.fillRect(0, 0, 32, 32);
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        async function initHandLandmarker() {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm"
+            );
+            
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
+                    delegate: "GPU"
+                },
+                runningMode: "VIDEO",
+                numHands: 2
+            });
+            
+            document.getElementById('status').innerText = "HOLOGRAPHIC SENSORS ACTIVE";
+        }
+
+        function startCamera() {
+            if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+                    .then(function (stream) {
+                        video.srcObject = stream;
+                        video.addEventListener("loadeddata", () => {
+                            document.getElementById('loading').style.opacity = 0;
+                            setTimeout(() => document.getElementById('loading').style.display = 'none', 500);
+                        });
+                    })
+                    .catch(function (error) {
+                        console.error(error);
+                        document.getElementById('status').innerText = "ACCESS DENIED";
+                    });
+            }
+        }
+
+        function updatePhysics() {
+            const posAttr = particleGeo.attributes.position;
+            const time = Date.now() * 0.001;
+            
+            // --- Update Camera (Zoom) ---
+            smoothZoom.update();
+            camera.position.z = smoothZoom.value;
+
+            // --- Update Rotation (Momentum) ---
+            if (!isDragging) {
+                // Low Friction for "Space" feel (0.98 instead of 0.95)
+                rotVelX *= 0.98;
+                rotVelY *= 0.98;
+                
+                // Add idle spin if very slow
+                if(Math.abs(rotVelY) < 0.001) rotVelY += 0.0001;
+                
+                smoothRotX.target += rotVelX;
+                smoothRotY.target += rotVelY;
+            }
+            
+            // Apply smoothed rotation values
+            particles.rotation.x = smoothRotX.update();
+            particles.rotation.y = smoothRotY.update();
+
+            // --- Cursor Smoothing ---
+            smoothHandPos.lerp(targetHandPos, 0.15); // Smooth lerp for cursor
+            smoothDragPos.lerp(targetHandPos, 0.25); // Heavier lerp for dragging object
+            
+            if (isInteracting) {
+                cursorMesh.visible = true;
+                cursorMesh.position.copy(smoothHandPos);
+                
+                // Animate Cursor
+                const pulse = 1 + Math.sin(time * 10) * 0.2;
+                cursorMesh.scale.set(pulse, pulse, pulse);
+                
+                // Calc Local Pos for Physics
+                localInteractPos.copy(smoothHandPos);
+                particles.worldToLocal(localInteractPos);
+            } else if (isDragging) {
+                // Show Grab Cursor
+                cursorMesh.visible = true;
+                cursorMesh.position.copy(smoothDragPos);
+                cursorMesh.scale.set(0.6, 0.6, 0.6); // Shrink on grab
+            } else {
+                cursorMesh.visible = false;
+            }
+
+            // --- Particle Physics Loop ---
+            for (let i = 0; i < PARTICLE_COUNT; i++) {
+                const ix = i * 3;
+                let px = positions[ix];
+                let py = positions[ix+1];
+                let pz = positions[ix+2];
+
+                let vx = velocities[ix];
+                let vy = velocities[ix+1];
+                let vz = velocities[ix+2];
+
+                // 1. Home Force
+                const hx = originalPositions[ix];
+                const hy = originalPositions[ix+1];
+                const hz = originalPositions[ix+2];
+
+                vx += (hx - px) * config.returnSpeed;
+                vy += (hy - py) * config.returnSpeed;
+                vz += (hz - pz) * config.returnSpeed;
+
+                // 2. Interaction Force
+                if (isInteracting) {
+                    const dx = localInteractPos.x - px;
+                    const dy = localInteractPos.y - py;
+                    const dz = localInteractPos.z - pz;
+                    const distSq = dx*dx + dy*dy + dz*dz;
+                    
+                    if (interactionType === 'blackhole') {
+                        const force = (800 / (distSq + 5)) * config.attractForce;
+                        vx += dx * force * 0.2;
+                        vy += dy * force * 0.2;
+                        vz += dz * force * 0.2;
+                    } else if (interactionType === 'point') {
+                        const force = (200 / (distSq + 20)) * 0.5;
+                        vx += dx * force;
+                        vy += dy * force;
+                        vz += dz * force;
+                        
+                        // Surface Turbulence
+                        if (distSq < 150) {
+                            vx += (Math.random()-0.5) * 0.3;
+                            vy += (Math.random()-0.5) * 0.3;
+                            vz += (Math.random()-0.5) * 0.3;
+                        }
+                    }
+                }
+
+                // 3. Ambient
+                vx += Math.sin(py * 0.1 + time) * config.turbulence;
+                vy += Math.cos(px * 0.1 + time) * config.turbulence;
+                vz += Math.sin(time * 0.5) * config.turbulence;
+
+                vx *= config.friction;
+                vy *= config.friction;
+                vz *= config.friction;
+
+                px += vx;
+                py += vy;
+                pz += vz;
+
+                positions[ix] = px;
+                positions[ix+1] = py;
+                positions[ix+2] = pz;
+
+                velocities[ix] = vx;
+                velocities[ix+1] = vy;
+                velocities[ix+2] = vz;
+            }
+
+            posAttr.needsUpdate = true;
+        }
+
+        // --- HAND HELPERS ---
+        function getPalmCenter(landmarks) {
+            const x = (landmarks[0].x + landmarks[5].x + landmarks[17].x) / 3;
+            const y = (landmarks[0].y + landmarks[5].y + landmarks[17].y) / 3;
+            return { x, y };
+        }
+
+        function getPinchCenter(lm) {
+            return {
+                x: (lm[4].x + lm[8].x) / 2,
+                y: (lm[4].y + lm[8].y) / 2
+            };
+        }
+
+        function mapToWorld(normX, normY) {
+            const x = (0.5 - normX) * 80; 
+            const y = (0.5 - normY) * 60; 
+            return new THREE.Vector3(x, y, 20); // Base depth
+        }
+
+        // --- STABLE GESTURE DETECTION (HYSTERESIS) ---
+        function detectStableMode(hands) {
+            let frameMode = 'IDLE';
+
+            if (hands.length === 2) {
+                frameMode = 'ZOOMING';
+            } else if (hands.length === 1) {
+                const lm = hands[0];
+                
+                // Helper to check fold status of a finger: Distance from Tip to Wrist < Dist from PIP to Wrist
+                const wrist = lm[0];
+                const isFolded = (tipIdx, pipIdx) => {
+                    const d = (p1, p2) => Math.sqrt(Math.pow(p1.x-p2.x,2) + Math.pow(p1.y-p2.y,2));
+                    return d(wrist, lm[tipIdx]) < d(wrist, lm[pipIdx]);
+                };
+
+                const indexFolded = isFolded(8, 6);
+                const middleFolded = isFolded(12, 10);
+                const ringFolded = isFolded(16, 14);
+                const pinkyFolded = isFolded(20, 18);
+
+                // 1. ROTATE (PINCH): Thumb and Index tips close
+                const pinchDist = Math.sqrt(Math.pow(lm[4].x - lm[8].x, 2) + Math.pow(lm[4].y - lm[8].y, 2));
+                
+                if (pinchDist < 0.05) {
+                    frameMode = 'ROTATING';
+                } 
+                // 2. GRAVITY (FIST): All 4 fingers folded
+                else if (indexFolded && middleFolded && ringFolded && pinkyFolded) {
+                    frameMode = 'GRAVITY WELL';
+                }
+                // 3. INTERACT (POINT): Index Extended, others folded
+                else if (!indexFolded && middleFolded && ringFolded && pinkyFolded) {
+                    frameMode = 'INTERACTING';
+                }
+                // 4. Default to IDLE (Open Hand, Peace Sign, etc)
+                else {
+                    frameMode = 'IDLE';
+                }
+            }
+
+            // GESTURE LOCKING
+            // If we are currently in a "strong" mode (Rotating or Zooming), make it harder to switch out.
+            if (lockedMode === 'ROTATING' && hands.length === 1) {
+                const lm = hands[0];
+                const pinchDist = Math.sqrt(Math.pow(lm[4].x - lm[8].x, 2) + Math.pow(lm[4].y - lm[8].y, 2));
+                // Keep rotating if somewhat close, allowing minor slip
+                if (pinchDist < 0.08) return 'ROTATING'; 
+            }
+            if (lockedMode === 'ZOOMING' && hands.length === 2) {
+                return 'ZOOMING';
+            }
+
+            gestureHistory.push(frameMode);
+            if (gestureHistory.length > GESTURE_BUFFER_SIZE) gestureHistory.shift();
+
+            const allSame = gestureHistory.every(m => m === gestureHistory[0]);
+            
+            if (allSame) {
+                lockedMode = frameMode; // Set lock
+                return frameMode;
+            }
+            return mode; // Return previous
+        }
+
+        function updateUI(newMode) {
+            const el = document.getElementById('current-mode');
+            if(el.innerText !== newMode) {
+                el.innerText = newMode;
+                ['rotate', 'zoom', 'interact', 'gravity'].forEach(id => document.getElementById('cmd-'+id).classList.remove('gesture-active'));
+                
+                if(newMode === 'ROTATING') {
+                    document.getElementById('cmd-rotate').classList.add('gesture-active');
+                    cursorMesh.material.color.setHex(0xffaa00); 
+                }
+                else if(newMode === 'ZOOMING') {
+                    document.getElementById('cmd-zoom').classList.add('gesture-active');
+                }
+                else if(newMode === 'INTERACTING') {
+                    document.getElementById('cmd-interact').classList.add('gesture-active');
+                    cursorMesh.material.color.setHex(0xffffff); 
+                }
+                else if(newMode === 'GRAVITY WELL') {
+                    document.getElementById('cmd-gravity').classList.add('gesture-active');
+                    cursorMesh.material.color.setHex(0xff0055); 
+                }
+            }
+        }
+
+        function predictWebcam() {
+            if (handLandmarker && video && video.readyState >= 2) {
+                if (video.videoWidth > 0 && video.videoHeight > 0 && video.currentTime !== lastVideoTime) {
+                    lastVideoTime = video.currentTime;
+                    try {
+                        const results = handLandmarker.detectForVideo(video, performance.now());
+                        const hands = results.landmarks;
+
+                        const newMode = detectStableMode(hands);
+                        
+                        // Check for Release (Momentum Throw)
+                        if (mode === 'ROTATING' && newMode !== 'ROTATING') {
+                            if (rotVelocityBuffer.length > 0) {
+                                // Weighted average favoring recent frames for "Throw"
+                                let wSumX = 0, wSumY = 0, totalW = 0;
+                                rotVelocityBuffer.forEach((v, i) => {
+                                    const weight = i + 1;
+                                    wSumX += v.x * weight;
+                                    wSumY += v.y * weight;
+                                    totalW += weight;
+                                });
+                                rotVelX = wSumX / totalW;
+                                rotVelY = wSumY / totalW;
+                            }
+                            rotVelocityBuffer = [];
+                        }
+
+                        mode = newMode;
+                        updateUI(mode);
+
+                        isInteracting = false;
+                        isDragging = false;
+
+                        if (mode === 'ZOOMING' && hands.length === 2) {
+                            // --- ZOOM ---
+                            const p1 = getPalmCenter(hands[0]);
+                            const p2 = getPalmCenter(hands[1]);
+                            const dist = Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+                            
+                            if (baseZoomDist === 0) {
+                                baseZoomDist = dist;
+                                zoomStartZ = smoothZoom.value;
+                            } else {
+                                // Non-linear Zoom (More precise for small moves)
+                                let zoomDelta = (baseZoomDist - dist);
+                                // Sign-preserving square for non-linearity
+                                zoomDelta = Math.sign(zoomDelta) * Math.pow(Math.abs(zoomDelta), 1.2) * 200;
+                                
+                                const targetZ = Math.max(20, Math.min(150, zoomStartZ + zoomDelta));
+                                smoothZoom.set(targetZ);
+                            }
+                        } else {
+                            baseZoomDist = 0; 
+                        }
+
+                        if (mode === 'ROTATING' && hands.length === 1) {
+                            // --- ROTATE (PINCH) ---
+                            isDragging = true;
+                            const lm = hands[0];
+                            const pinchCenter = getPinchCenter(lm); // Use pinch center for better precision
+                            const currentPos = mapToWorld(pinchCenter.x, pinchCenter.y);
+                            
+                            targetHandPos.copy(currentPos);
+
+                            if (lastDragPos.lengthSq() === 0) {
+                                lastDragPos.copy(currentPos);
+                            } else {
+                                const dx = currentPos.x - lastDragPos.x;
+                                const dy = currentPos.y - lastDragPos.y;
+                                
+                                // Velocity Calculation
+                                const frameVelY = dx * 0.015; // Increased sensitivity
+                                const frameVelX = dy * 0.015;
+                                
+                                smoothRotY.target += frameVelY;
+                                smoothRotX.target -= frameVelX; 
+                                
+                                rotVelocityBuffer.push({x: frameVelX, y: frameVelY});
+                                if (rotVelocityBuffer.length > VELOCITY_BUFFER_SIZE) rotVelocityBuffer.shift();
+                                
+                                lastDragPos.copy(currentPos);
+                            }
+                        } else {
+                            lastDragPos.set(0,0,0);
+                        }
+
+                        if ((mode === 'INTERACTING' || mode === 'GRAVITY WELL') && hands.length === 1) {
+                            // --- INTERACT ---
+                            isInteracting = true;
+                            const lm = hands[0];
+                            
+                            // If Gravity Well (Fist), use Palm Center
+                            // If Interacting (Index), use Index Tip
+                            let interactPoint;
+                            if (mode === 'GRAVITY WELL') {
+                                const palm = getPalmCenter(lm);
+                                interactPoint = mapToWorld(palm.x, palm.y);
+                            } else {
+                                const index = lm[8]; 
+                                interactPoint = mapToWorld(index.x, index.y);
+                            }
+                            
+                            targetHandPos.copy(interactPoint);
+                            
+                            interactionType = (mode === 'GRAVITY WELL') ? 'blackhole' : 'point';
+                        }
+
+                    } catch (e) {
+                        console.warn("Mediapipe frame skipped", e);
+                    }
+                }
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            predictWebcam();
+            updatePhysics();
+            renderer.render(scene, camera);
+        }
+
+        init();
+    </script>
+</body>
+</html>
